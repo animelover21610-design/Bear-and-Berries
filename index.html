@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#1b2422">
+  <title>Bears and Berries</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { margin: 0; min-height: 100svh; background: #1b2422; color: #fff4d5; display: grid; place-items: center; }
+    main { width: min(100%, 840px); padding: 12px; }
+    #stage { position: relative; margin: auto; width: min(100%, calc((100svh - 80px) * 1.25)); aspect-ratio: 5 / 4; background: #2c3a33; }
+    canvas { width: 100% !important; height: 100% !important; display: block; outline: 0; touch-action: none; }
+    #loading { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; text-align: center; padding: 1rem; background: #2c3a33; }
+    #loading[hidden], [hidden] { display: none !important; }
+    h1 { margin: 0; font: bold clamp(2rem, 6vw, 4rem) Georgia, serif; }
+    p { margin: .75rem 0; }
+    footer { margin: 8px auto 0; display: flex; justify-content: space-between; gap: 12px; align-items: center; font-size: .9rem; }
+    button { background: #3d5648; color: #fff4d5; font: inherit; border: 1px solid #91aa89; border-radius: .4rem; padding: .55em 1em; cursor: pointer; }
+    @media (max-width: 480px) { main { padding: 4px; } footer { font-size: .8rem; } }
+  </style>
+</head>
+<body>
+  <main>
+    <section id="stage" aria-label="Bears and Berries game">
+      <canvas id="canvas" width="800" height="640" tabindex="0" aria-label="Bears and Berries. Press Enter to play."></canvas>
+      <div id="loading" role="status">
+        <h1>Bears and Berries</h1>
+        <p id="message">Loading the woodland…</p>
+        <button id="restart" hidden onclick="location.reload()">Play again</button>
+      </div>
+    </section>
+    <footer><span>Move with the mouse, arrow keys, or WASD.</span><button id="fullscreen" type="button">Fullscreen</button></footer>
+  </main>
+  <script>
+    const canvas = document.querySelector("canvas");
+    const loading = document.querySelector("#loading");
+    function showStatus(message) {
+      document.querySelector("#message").textContent = message;
+      document.querySelector("#restart").hidden = false;
+      loading.hidden = false;
+    }
+    window.showGameError = () => showStatus("The game could not start. Check your connection and try again.");
+    window.showGameEnded = () => showStatus("Thanks for playing!");
+    window.toggleGameFullscreen = async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch { /* The browser can disallow fullscreen. */ }
+      canvas.focus();
+    };
+    document.querySelector("#fullscreen").onclick = window.toggleGameFullscreen;
+    canvas.addEventListener("pointerdown", () => canvas.focus());
+    window.addEventListener("keydown", event => {
+      if (document.activeElement === canvas && ["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(event.key)) event.preventDefault();
+    });
+  </script>
+  <script type="module" src="https://pyscript.net/releases/2026.7.1/core.js" onerror="showGameError()"></script>
+  <script type="py-game" src="./game.py" target="canvas"></script>
+</body>
+</html>
