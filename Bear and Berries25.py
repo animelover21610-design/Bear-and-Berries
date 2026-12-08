@@ -911,9 +911,7 @@ class Game:
         self.name_error = ""
         self.player_to_delete = None
         self.saving = not self.warning
-        # The last active profile supplies display preferences only until selected.
-        self.selecting_startup_player = True
-        self.state = "players"
+        self.state = "menu"
         self.help_tab = "Controls"
         self.page = 0
         self.map_half = 0
@@ -935,10 +933,14 @@ class Game:
         self.weather = [(rng.random(), rng.random(), rng.random()) for _ in range(64)]
         self.page = region_for(self.saved["unlocked_level"])
         self.map_half = ((self.saved["unlocked_level"] - 1) % 10) // 5
-        # Pending shop/results belong to the profile the player actually selects.
+        if self.saved["pending_shop"]:
+            self.show("shop")
+        elif self.saved["regional_result"]:
+            self.show("regional_result")
+        self.save()
 
     def save(self):
-        if self.saving and self.dev_backup is None and not self.selecting_startup_player:
+        if self.saving and self.dev_backup is None:
             try:
                 write_save(self.save_path, {
                     "active_profile": self.player_name,
@@ -950,10 +952,7 @@ class Game:
 
     def show(self, state):
         # A completed region must be followed by a shop visit.
-        if self.selecting_startup_player:
-            if state not in ("players", "new_player"):
-                state = "players"
-        elif self.saved["pending_shop"] and state not in ("shop", "display"):
+        if self.saved["pending_shop"] and state not in ("shop", "display"):
             state = "shop"
         elif self.saved["regional_result"] and state not in ("regional_result", "display"):
             state = "regional_result"
@@ -967,8 +966,6 @@ class Game:
     # PLAYER PROFILES AND LEADERBOARD
     # Each player gets their own progress, shop purchases, and audio settings.
     def switch_player(self, name, save_selection=True):
-        self.save()  # Save the outgoing profile before changing it.
-        self.selecting_startup_player = False
         self.player_name = name
         self.saved = self.profiles[name]
         self.apply_display()
@@ -982,13 +979,13 @@ class Game:
         self.show("menu")
 
     def confirm_delete_player(self, name):
-        if not self.selecting_startup_player and self.dev_backup is None and self.saving and len(self.profiles) > 1 and name in self.profiles:
+        if self.dev_backup is None and self.saving and len(self.profiles) > 1 and name in self.profiles:
             self.player_to_delete = name
             self.show("delete_player")
 
     def delete_player(self):
         name = self.player_to_delete
-        if self.selecting_startup_player or self.dev_backup is not None or not self.saving or len(self.profiles) <= 1 or name not in self.profiles:
+        if self.dev_backup is not None or not self.saving or len(self.profiles) <= 1 or name not in self.profiles:
             return
 
         # Write the updated list before removing the profile from the running game.
@@ -1006,8 +1003,6 @@ class Game:
         self.warning = ""
         self.profiles = remaining
         if name == self.player_name:
-            self.player_name = active
-            self.saved = self.profiles[active]
             self.switch_player(active, save_selection=False)
         last_page = (len(remaining) - 1) // 5
         self.player_page = min(self.player_page, last_page)
@@ -2285,38 +2280,23 @@ class Game:
         self.button("Next", (181, 548, 130, 43),
                     (lambda: self.page_players(attribute, 1))
                     if (page + 1) * 5 < len(self.profiles) else None)
-        if attribute == "player_page" and self.selecting_startup_player:
-            self.button("Exit Game", (610, 548, 150, 43), self.exit_game)
-        else:
-            self.button("Back", (610, 548, 150, 43), lambda: self.show("adventure"))
+        self.button("Back", (610, 548, 150, 43), lambda: self.show("adventure"))
 
     def draw_players(self):
-        if self.selecting_startup_player:
-            self.header(GAME_TITLE, "Who's going on an adventure today?")
-        else:
-            self.header("Player Profiles", f"Playing as {self.player_name}")
+        self.header("Players", f"Playing as {self.player_name}")
         offset = self.player_page * 5
         for index, name in enumerate(list(self.profiles)[offset:offset + 5]):
-            player = self.profiles[name]
-            label = name
-            if name == self.player_name:
-                label += " (last played)" if self.selecting_startup_player else " (active)"
-            y = 120 + index * 76
-            width = 584 if self.selecting_startup_player else 465
-            rect = pygame.Rect(108, y, width, 70)
-            self.button("", rect, lambda name=name: self.switch_player(name))
-            # Small portrait keeps the bear and its equipped accessory recognizable.
-            portrait = pygame.Surface((80, 80), pygame.SRCALPHA)
-            draw_bear(portrait, (40, 40), player["equipped_accessory"], player["selected_bear"])
-            self.screen.blit(pygame.transform.smoothscale(portrait, (60, 60)), (116, y + 5))
-            self.text(label, 185, y + 8, 24)
-            self.text(f"Level {player['unlocked_level']} | {player['coins']:,} Berry Coins",
-                      185, y + 36, 20, GOLD)
-            if not self.selecting_startup_player:
-                delete_action = None
-                if self.dev_backup is None and self.saving and len(self.profiles) > 1:
-                    delete_action = lambda name=name: self.confirm_delete_player(name)
-                self.button("Delete", (585, y + 8, 107, 53), delete_action)
+            label = f"{name} (active)" if name == self.player_name else name
+            y = 135 + index * 69
+            self.button(label, (108, y, 465, 53),
+                        lambda name=name: self.switch_player(name))
+            delete_action = None
+            if self.dev_backup is None and self.saving and len(self.profiles) > 1:
+                delete_action = lambda name=name: self.confirm_delete_player(name)
+            self.button("Delete", (585, y, 107, 53), delete_action)
+        if len(self.profiles) == 1:
+            self.text("Create another player before deleting the only profile.",
+                      400, 483, 20, center=True)
         self.button("New player", (349, 548, 145, 43), self.start_new_player)
         self.draw_player_pages("player_page")
 
@@ -2754,17 +2734,17 @@ class Game:
     # KEYBOARD AND MOUSE INPUT
     # Menu clicks and the hidden teleport are handled here. Held movement keys are read in update_play.
     def handle_event(self, event):
-        if event.type == pygame.VIDEORESIZE and not self.selecting_startup_player and self.saved["display_mode"] == "Windowed":
+        if event.type == pygame.VIDEORESIZE and self.saved["display_mode"] == "Windowed":
             self.saved["window_size"] = list(event.size)
             self.save()
         if event.type == getattr(pygame, "WINDOWFOCUSLOST", -1) and self.state == "play":
             self.focus_paused = True
         if event.type == pygame.KEYDOWN:
             mods = event.mod
-            if not self.selecting_startup_player and (event.key == pygame.K_F11 or (event.key == pygame.K_RETURN and mods & pygame.KMOD_ALT)):
+            if event.key == pygame.K_F11 or (event.key == pygame.K_RETURN and mods & pygame.KMOD_ALT):
                 self.toggle_fullscreen()
                 return
-            if not self.selecting_startup_player and event.key == pygame.K_d and mods & pygame.KMOD_CTRL and mods & pygame.KMOD_SHIFT:
+            if event.key == pygame.K_d and mods & pygame.KMOD_CTRL and mods & pygame.KMOD_SHIFT:
                 self.toggle_dev()
                 return
             if self.dev_backup is not None and self.dev_shortcut(event.key):
@@ -2815,8 +2795,6 @@ class Game:
                     self.show("settings")
                 elif self.state == "help":
                     self.show("menu")
-                elif self.state == "players" and self.selecting_startup_player:
-                    self.exit_game()
                 elif self.state in ("players", "leaderboard", "achievements", "statistics"):
                     self.show("adventure")
                 elif self.state in ("new_player", "delete_player"):
