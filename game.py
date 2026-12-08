@@ -1271,6 +1271,10 @@ class Game:
                 self.saved[key] = max(self.saved[key], self.score)
                 if self.mode == "survival":
                     self.saved["survival_seconds"] = max(self.saved["survival_seconds"], self.mode_elapsed)
+            if self.mode == "speed" and not abandoned and self.remaining <= 0 and self.score > 0 and self.dev_backup is None and self.saving:
+                board = getattr(window, "berryScores", None)
+                if board:
+                    board.record(self.player_name, self.score)
             self.won = won
             self.save()
             self.show("result")
@@ -1930,10 +1934,16 @@ class Game:
     def draw_adventure(self):
         self.header("My Adventure", f"Playing as {self.player_name}")
         for index, (label, screen) in enumerate((("Player Profiles", "players"),
-                ("Leaderboard", "leaderboard"), ("Achievements", "achievements"),
+                ("Local Leaderboard", "leaderboard"), ("Achievements", "achievements"),
                 ("Statistics", "statistics"))):
             self.button(label, (210, 145 + index * 85, 380, 62), lambda screen=screen: self.show(screen), 30)
+        self.button("Global Scoreboard", (210, 463, 380, 62), self.open_global_scores, 30)
         self.button("Back", (300, 550, 200, 46), lambda: self.show("menu"))
+
+    def open_global_scores(self):
+        board = getattr(window, "berryScores", None)
+        if board:
+            board.open(self.player_name, self.dev_backup is None and self.saving)
 
     def draw_statistics(self):
         self.header("Statistics", self.player_name)
@@ -2643,7 +2653,7 @@ class Game:
             record = f"Survival best: {self.saved['survival_seconds']:.2f}s | {self.saved['survival_best']:,} points"
         self.text(record, 400, 330, 24, GOLD, center=True)
         if self.mode == "speed":
-            self.text(f"Time remaining: {self.remaining:.2f}s", 400, 365, 24, center=True)
+            self.button("Global Scoreboard", (250, 358, 300, 48), self.open_global_scores)
         self.button("Play again", (260, 416, 280, 46), lambda: self.begin_mode(self.mode))
         self.button("Game modes", (260, 475, 280, 46), lambda: self.show("modes"))
         self.button("Main menu", (260, 534, 280, 46), lambda: self.show("menu"))
