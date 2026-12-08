@@ -895,6 +895,8 @@ class Game:
     def __init__(self, save_path=SAVE_PATH):
         pygame.display.set_mode((WIDTH, HEIGHT))
         self.screen = pygame.Surface((WIDTH, HEIGHT))
+        self.portrait = False
+        self.field = FIELD.copy()
         pygame.display.set_caption(GAME_TITLE)
         self.clock = pygame.time.Clock()
         self.fonts = {n: pygame.font.Font(None, n) for n in (20, 24, 30, 42, 58)}
@@ -1110,6 +1112,7 @@ class Game:
             return
         if mode == "adventure" and not endless and level > self.saved["unlocked_level"]:
             return
+        self.resize_round(starting=True)
         self.focus_paused = False
         self.mode = "endless" if endless else mode
         self.mode_elapsed = 0.0
@@ -1170,7 +1173,7 @@ class Game:
         if self.cursed_round:
             self.audio.play("curse_warning", self.saved)
         self.obstacles = []
-        self.competitor = pygame.Vector2(FIELD.left + 50, FIELD.centery)
+        self.competitor = pygame.Vector2(self.field.left + 50, self.field.centery)
         self.dev_fox = False
         self.fox_facing = 1
         self.fox_walk = 0
@@ -1179,8 +1182,8 @@ class Game:
         self.fox_escape_target = self.competitor.copy()
         if self.page >= 5 and self.mode != "relaxation":
             for index in range(min(5, self.page - 3)):
-                x = FIELD.left + 125 + index * 120
-                y = FIELD.top + (95 if index % 2 == 0 else 325)
+                x = self.field.left + round((125 + index * 120) * self.field.width / FIELD.width)
+                y = self.field.top + round((95 if index % 2 == 0 else 325) * self.field.height / FIELD.height)
                 self.obstacles.append(pygame.Rect(x, y, 55, 65))
 
         self.multiplier = 1
@@ -1204,7 +1207,7 @@ class Game:
             self.speed *= 1.2
         if self.saved["selected_bear"] == "Black Bear":
             self.speed *= 1.10
-        self.position = pygame.Vector2(FIELD.center)
+        self.position = pygame.Vector2(self.field.center)
         self.walk_phase = 0
         self.paw_distance = 0
         self.paw_side = 1
@@ -1235,8 +1238,8 @@ class Game:
         elif self.mode not in ("relaxation", "speed") and self.level >= FIRST_SPOILED_LEVEL:
             weights[SPOILED_BERRY] = SPOILED_SPAWN_WEIGHT + region * 2
         for _ in range(12):
-            position = pygame.Vector2(random.randrange(FIELD.left + 25, FIELD.right - 25),
-                                      random.randrange(FIELD.top + 31, FIELD.bottom - (55 if self.finale else 25)))
+            position = pygame.Vector2(random.randrange(self.field.left + 25, self.field.right - 25),
+                                      random.randrange(self.field.top + 31, self.field.bottom - (55 if self.finale else 25)))
             if (position.distance_to(self.position) > MIN_SPAWN_DISTANCE and
                     all(position.distance_to(berry[0]) > 24 for berry in self.berries) and
                     not any(rect.inflate(24, 24).collidepoint(position) for rect in self.obstacles)):
@@ -1395,8 +1398,8 @@ class Game:
         if not eligible:
             return
         for _ in range(30):
-            position = pygame.Vector2(random.randrange(FIELD.left+30, FIELD.right-30),
-                                      random.randrange(FIELD.top+80, FIELD.bottom-(55 if self.finale else 30)))
+            position = pygame.Vector2(random.randrange(self.field.left+30, self.field.right-30),
+                                      random.randrange(self.field.top+80, self.field.bottom-(55 if self.finale else 30)))
             if (position.distance_to(self.position) >= MIN_SPAWN_DISTANCE
                     and not any(rect.inflate(50,50).collidepoint(position) for rect in self.obstacles)
                     and all(position.distance_to(berry[0]) > 38 for berry in self.berries)):
@@ -1479,11 +1482,11 @@ class Game:
         if self.phone_active or controls == "Mouse" or (controls == "Hybrid" and not keyboard_held):
             mouse = self.touch_target if self.phone_active else self.mouse_on_picture(pygame.mouse.get_pos())
             focused = self.phone_active or pygame.mouse.get_focused()
-            if mouse and focused and not (self.phone_active and keyboard_held) and FIELD.collidepoint(mouse):
+            if mouse and focused and not (self.phone_active and keyboard_held) and self.field.collidepoint(mouse):
                 mouse_target = pygame.Vector2(mouse)
                 # Match the bear's allowed center positions at the field edges.
-                mouse_target.x = max(FIELD.left + 25, min(FIELD.right - 25, mouse_target.x))
-                mouse_target.y = max(FIELD.top + 39, min(FIELD.bottom - 30, mouse_target.y))
+                mouse_target.x = max(self.field.left + 25, min(self.field.right - 25, mouse_target.x))
+                mouse_target.y = max(self.field.top + 39, min(self.field.bottom - 30, mouse_target.y))
                 movement = mouse_target - self.position
         old_position = self.position.copy()
         speed = self.speed
@@ -1546,7 +1549,7 @@ class Game:
             if id(position) in self.cursed_berries:
                 self.update_cursed_berry(position, elapsed, movement_time)
             elif kind != SPOILED_BERRY and self.page in (4, 8, 9) and not self.magic_effects["Frozen"]:
-                position.x = max(FIELD.left + 25, min(FIELD.right - 25,
+                position.x = max(self.field.left + 25, min(self.field.right - 25,
                     position.x + math.sin(age * 2 + position.y) * 22 * movement_time))
             distance = self.position.distance_to(position)
             spoiled = kind == SPOILED_BERRY
@@ -1653,8 +1656,8 @@ class Game:
             self.particles.append((position.copy(), velocity, color, 0))
 
     def draw_trails(self):
-        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        overlay.set_clip(FIELD)
+        overlay = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
+        overlay.set_clip(self.field)
         for point, age in self.pawprints:
             x, y = map(int, point)
             color = (53, 43, 35, int(105 * (1 - age / 2.2)))
@@ -1664,8 +1667,8 @@ class Game:
         self.screen.blit(overlay, (0, 0))
 
     def draw_particles(self):
-        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
-        overlay.set_clip(FIELD)
+        overlay = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
+        overlay.set_clip(self.field)
         for point, velocity, color, age in self.particles:
             shade = pygame.Color(color)
             shade.a = int(255 * (1 - age / .55))
@@ -1731,8 +1734,8 @@ class Game:
                 if not away.length():
                     away = pygame.Vector2(self.fox_facing, 0)
                 self.fox_escape_target = self.competitor + away.normalize() * 130
-                self.fox_escape_target.x = max(FIELD.left+42, min(FIELD.right-42, self.fox_escape_target.x))
-                self.fox_escape_target.y = max(FIELD.top+38, min(FIELD.bottom-30, self.fox_escape_target.y))
+                self.fox_escape_target.x = max(self.field.left+42, min(self.field.right-42, self.fox_escape_target.x))
+                self.fox_escape_target.y = max(self.field.top+38, min(self.field.bottom-30, self.fox_escape_target.y))
                 return
         if delta.length() > 0:
             if abs(delta.x) > 1:
@@ -1778,16 +1781,18 @@ class Game:
         self.save()
 
     def keep_bear_in_field(self):
-        self.position.x = max(FIELD.left + 25, min(FIELD.right - 25, self.position.x))
-        self.position.y = max(FIELD.top + 39, min(FIELD.bottom - 30, self.position.y))
+        self.position.x = max(self.field.left + 25, min(self.field.right - 25, self.position.x))
+        self.position.y = max(self.field.top + 39, min(self.field.bottom - 30, self.position.y))
 
     # SCENERY AND WEATHER
     # The scenery is drawn once per round. Weather is animated separately every frame.
     def make_scene(self, region):
         _, ground, trees, _ = REGIONS[region]
         self.scene.fill(UI_COLORS["Background"])
-        pygame.draw.rect(self.scene, ground, FIELD, border_radius=24)
+        pygame.draw.rect(self.scene, ground, self.field, border_radius=24)
         for x, y in self.decorations:
+            x = self.field.left + (x - FIELD.left) * self.field.width // FIELD.width
+            y = self.field.top + (y - FIELD.top) * self.field.height // FIELD.height
             if region < 2:
                 pygame.draw.line(self.scene, trees, (x, y + 4), (x + 2, y - 2), 2)
                 if x % 3 == 0:
@@ -1799,8 +1804,8 @@ class Game:
                 pygame.draw.ellipse(self.scene, SCENERY_COLORS["Mushroom"], (x - 5, y - 3, 11, 6))
             else:
                 pygame.draw.circle(self.scene, SCENERY_COLORS["Ground Sparkle"], (x, y), 2)
-        for index, y in enumerate(range(176, 600, 100)):
-            for x in (47 + index % 2 * 9, 751 - index % 2 * 9):
+        for index, y in enumerate(range(self.field.top + 66, self.field.bottom - 22, 100)):
+            for x in (self.field.left + 29 + index % 2 * 9, self.field.right - 31 - index % 2 * 9):
                 pygame.draw.rect(self.scene, SCENERY_COLORS["Tree Trunk"], (x - 3, y, 7, 15))
                 for offset in (10, 0, -10):
                     top = y - 27 + offset
@@ -1810,18 +1815,19 @@ class Game:
     def draw_weather(self):
         time = self.animation_time
         region = region_for(self.level) if self.dev_weather is None else self.dev_weather
+        width, height = self.field.size
         if region == 4:
             for band in range(3):
-                points = [(x, 150 + band * 9 + 13 * math.sin(x / 110 + time * 0.6 + band))
-                          for x in range(29, 778, 11)]
+                points = [(x, self.field.top + 40 + band * 9 + 13 * math.sin(x / 110 + time * 0.6 + band))
+                          for x in range(self.field.left + 11, self.field.right - 4, 11)]
                 pygame.draw.lines(self.screen, SCENERY_COLORS["Aurora"][band], False, points, 3)
             flight = (time % 5.5) / 0.65
             if flight < 1:
-                x, y = 190 + flight * 400, 153 + flight * 115
+                x, y = self.field.left + width * (.22 + flight * .52), self.field.top + 43 + flight * 115
                 pygame.draw.line(self.screen, CREAM, (x - 42, y - 13), (x, y), 2)
         for index, (seed_x, seed_y, phase) in enumerate(self.weather[:{"Low": 16, "Medium": 32, "High": 64}[self.saved["graphics_quality"]]]):
-            x = FIELD.left + 12 + (seed_x * 730 + 14 * math.sin(time + phase * 7)) % 730
-            y = FIELD.top + 10 + (seed_y * 480 + time * (17 + phase * 19)) % 480
+            x = self.field.left + 12 + (seed_x * (width - 34) + 14 * math.sin(time + phase * 7)) % (width - 34)
+            y = self.field.top + 10 + (seed_y * (height - 32) + time * (17 + phase * 19)) % (height - 32)
             rain = (region == 0 and (self.level in (2, 4) or int(time / 8) % 3 == 2))
             rain = rain or (region == 1 and index < 24 and int(time / 6) % 2 == 1)
             if region == 6:
@@ -1829,7 +1835,7 @@ class Game:
             if self.dev_weather == 0:
                 rain = False
             if rain:
-                y = FIELD.top + 10 + (seed_y * 470 + time * 250) % 470
+                y = self.field.top + 10 + (seed_y * (height - 42) + time * 250) % (height - 42)
                 pygame.draw.line(self.screen, SCENERY_COLORS["Rain"], (x, y), (x - 4, y + 12), 1)
             elif region == 1:
                 pygame.draw.ellipse(self.screen, SCENERY_COLORS["Falling Leaf"], (x, y, 7, 4))
@@ -1862,8 +1868,8 @@ class Game:
         if not picture.collidepoint(window_position):
             return (-1, -1)
         x, y = window_position
-        game_x = (x - picture.left) * WIDTH // picture.width
-        game_y = (y - picture.top) * HEIGHT // picture.height
+        game_x = (x - picture.left) * self.screen.get_width() // picture.width
+        game_y = (y - picture.top) * self.screen.get_height() // picture.height
         return (game_x, game_y)
 
     def button(self, label, rect, action=None, size=24, phone_label=None):
@@ -2050,7 +2056,7 @@ class Game:
     def dev_spawn(self, kind):
         if self.state != "play":
             return
-        point = pygame.Vector2(FIELD.center)
+        point = pygame.Vector2(self.field.center)
         for _ in range(100):
             point = pygame.Vector2(random.randint(55,745),random.randint(180,560))
             if point.distance_to(self.position)>90 and not any(rect.inflate(40,40).collidepoint(point) for rect in self.obstacles):
@@ -2514,7 +2520,7 @@ class Game:
                      self.fox_walk, self.fox_stolen)
             if self.fox_escape > 0:
                 self.text("Sneaky Fox!", self.competitor.x,
-                          max(FIELD.top, self.competitor.y-55), 20, GOLD, center=True)
+                          max(self.field.top, self.competitor.y-55), 20, GOLD, center=True)
         for position, kind in self.berries:
             if id(position) in self.cursed_berries:
                 x, y = int(position.x), int(position.y)
@@ -2548,13 +2554,16 @@ class Game:
             self.text(f"{value:+}", position.x, position.y - 30 - age * 38,
                       24, points_color, center=True)
         if self.page in (4, 9):
-            shade = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            shade = pygame.Surface(self.screen.get_size(), pygame.SRCALPHA)
             shade.fill((12, 15, 35, 150))
             radius = 220 if "Explorer Lantern" in self.saved["upgrades"] else 125
             pygame.draw.circle(shade, (0, 0, 0, 0), self.position, radius)
-            self.screen.blit(shade, FIELD.topleft, FIELD)
+            self.screen.blit(shade, self.field.topleft, self.field)
         labels = {"relaxation": "Relaxation Mode", "speed": "Speed Run", "survival": "Survival Mode"}
         label = labels.get(self.mode, f"Endless round {self.endless_round}" if self.endless else f"{self.level}. {LEVELS[self.level - 1][0]}")
+        if self.portrait:
+            self.draw_portrait_hud(label)
+            return
         self.text(label, 22, 13, 30 if self.fonts[30].size(label)[0] <= 365 else 24)
         self.text(f"Combo: {self.combo}" if self.mode in ("relaxation", "speed") else f"Hearts: {self.hearts}  |  Combo: {self.combo}", 410, 17, 20, GOLD)
         self.text(f"{self.score:,} points" if self.mode in labels else f"{self.score:,} / {self.target:,} points", 22, 50)
@@ -2710,7 +2719,84 @@ class Game:
         self.button("Shop", (260, 534, 135, 46), lambda: self.show("shop"))
         self.button("World map", (405, 534, 135, 46), lambda: self.show("map"))
 
+    def resize_round(self, starting=False):
+        """Use the available phone height for the meadow and keep a round alive on rotation."""
+        height = int(getattr(self.phone, "portraitHeight", 0) or 0) if self.phone and (starting or self.state == "play") and not self.dev_open else 0
+        size = (460, height) if height else (WIDTH, HEIGHT)
+        if self.screen.get_size() == size:
+            return
+        old = self.field
+        self.portrait = bool(height)
+        self.field = pygame.Rect(6, 99, 448, height - 167) if height else FIELD.copy()
+        self.screen = pygame.Surface(size)
+        self.scene = pygame.Surface(size)
+        pygame.display.set_mode(size)
+        if self.phone and hasattr(self.phone, "setPortrait"):
+            self.phone.setPortrait(self.portrait)
+        self.touch_target = None
+        if starting or self.state != "play":
+            return
+
+        def remap(point):
+            return (self.field.left + (point[0] - old.left) * self.field.width / old.width,
+                    self.field.top + (point[1] - old.top) * self.field.height / old.height)
+
+        # Keep the original vectors so berry age and curse tracking retain their keys.
+        points = [self.position, self.competitor, self.fox_escape_target]
+        points.extend(berry[0] for berry in self.berries)
+        if self.magic_berry:
+            points.append(self.magic_berry[0])
+        if self.hazard:
+            points.append(self.hazard[0])
+        for point in points:
+            point.update(remap(point))
+        for rect in self.obstacles:
+            rect.center = remap(rect.center)
+            rect.clamp_ip(self.field)
+        self.keep_bear_in_field()
+        self.velocity.update(0, 0)
+        self.pawprints.clear()
+        self.particles.clear()
+        self.messages.clear()
+        self.make_scene(self.page)
+
+    def draw_portrait_hud(self, title):
+        """Keep the thumb play area clear and put round controls above it."""
+        self.text(title, 14, 10, 30 if self.fonts[30].size(title)[0] < 342 else 24)
+        self.button("Pause", (362, 5, 90, 52), self.pause_portrait, 24)
+        goal = self.mode in ("adventure", "endless")
+        score = f"{self.score:,} / {self.target:,}" if goal else f"{self.score:,}"
+        self.text(f"{score} pts", 14, 49, 30, GOLD)
+        if self.mode == "relaxation":
+            clock = "No timer"
+        elif self.mode == "survival":
+            clock = f"{int(self.mode_elapsed)}s elapsed"
+        else:
+            clock = f"{math.ceil(self.remaining)}s left" if self.saved["timer_display"] != "Bar" else ""
+        self.text(clock, 280, 62, 24, CREAM)
+        if goal:
+            self.draw_hud_bar(14, 76, 250, self.score / max(1, self.target), GOLD)
+        if math.isfinite(self.remaining) and self.saved["timer_display"] in ("Both", "Bar"):
+            self.draw_hud_bar(280, 83, 164, self.remaining / max(1, self.timer_bar_capacity),
+                              UI_COLORS["Warning"] if self.remaining <= 10 else "#96d48a")
+        row = self.field.bottom + 4
+        stats = [f"+{self.round_coins} coins", f"Combo {self.combo}"]
+        if self.mode not in ("relaxation", "speed"):
+            stats.append(f"Hearts {self.hearts}")
+        self.text("   ·   ".join(stats), 14, row, 24, GOLD)
+        if self.finale:
+            _, _, required, objective = self.finale
+            self.text(f"{objective}: {min(required, self.finale_progress())}/{required}", 14, row+21, 20)
+        effects = [f"{kind} {math.ceil(seconds)}s" for kind, seconds in self.magic_effects.items() if seconds > 0]
+        note = "Cursed berries may chase you!" if self.cursed_notice > 0 else self.magic_notice if self.magic_notice_timer > 0 else ""
+        self.text("  ·  ".join(effects) or note, 14, row + (41 if self.finale else 25), 20)
+
+    def pause_portrait(self):
+        self.focus_paused = True
+        self.touch_target = None
+
     def draw(self):
+        self.resize_round()
         self.phone_active = bool(self.phone and self.phone.active)
         self.phone_options.clear()
         self.screen.fill(UI_COLORS["Background"])
@@ -2736,9 +2822,17 @@ class Game:
                 self.draw_dev()
         if self.focus_paused and self.state == "play" and not self.dev_open:
             self.buttons.clear()
-            pygame.draw.rect(self.screen, UI_COLORS["Panel"], (220,250,360,120), border_radius=12)
-            self.text("Paused",400,265,42,center=True)
-            self.button("Resume",(300,320,200,36),self.resume_focus)
+            if self.portrait:
+                y = self.field.centery - 96
+                pygame.draw.rect(self.screen, UI_COLORS["Panel"], (62,y,336,198), border_radius=14)
+                self.text("Paused",230,y+12,42,center=True)
+                self.button("Resume",(86,y+61,288,57),self.resume_focus,30)
+                leave = "World map" if self.mode in ("adventure", "endless") else "Finish round"
+                self.button(leave,(86,y+128,288,52),lambda: self.finish(False, True))
+            else:
+                pygame.draw.rect(self.screen, UI_COLORS["Panel"], (220,250,360,120), border_radius=12)
+                self.text("Paused",400,265,42,center=True)
+                self.button("Resume",(300,320,200,36),self.resume_focus)
         window = pygame.display.get_surface()
         picture = self.picture_rect()
         window.fill(UI_COLORS["Background"])
@@ -2779,7 +2873,7 @@ class Game:
             elif kind == "back" and screen == "new_player":
                 self.show("players")
             elif kind == "steer" and screen == "play" and not self.focus_paused and not self.dev_open:
-                if FIELD.collidepoint(value):
+                if self.field.collidepoint(value):
                     self.touch_target = tuple(value)
             elif kind == "tap":
                 for rect, action in self.buttons:
@@ -2790,7 +2884,7 @@ class Game:
     # KEYBOARD AND MOUSE INPUT
     # Menu clicks and the hidden teleport are handled here. Held movement keys are read in update_play.
     def handle_event(self, event):
-        if event.type == pygame.VIDEORESIZE and not self.selecting_startup_player and self.saved["display_mode"] == "Windowed":
+        if event.type == pygame.VIDEORESIZE and not self.phone_active and not self.selecting_startup_player and self.saved["display_mode"] == "Windowed":
             self.saved["window_size"] = list(event.size)
             self.save()
         if event.type == getattr(pygame, "WINDOWFOCUSLOST", -1) and self.state == "play":
@@ -2866,7 +2960,7 @@ class Game:
             elif event.key == pygame.K_x and self.state == "play":
                 # The secret X key jumps to a random berry when one is available.
                 fresh_positions = [position for position, kind in self.berries if kind != SPOILED_BERRY]
-                destination = random.choice(fresh_positions) if fresh_positions else FIELD.center
+                destination = random.choice(fresh_positions) if fresh_positions else self.field.center
                 self.position = pygame.Vector2(destination)
                 self.keep_bear_in_field()
             elif self.state == "new_player":
