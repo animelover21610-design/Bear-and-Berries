@@ -931,6 +931,11 @@ class Game:
         self.mode = "adventure"
         self.endless_round = 0
         self.level = 1
+        self.phone = getattr(window, "phoneControls", None)
+        self.phone_active = False
+        self.phone_options = []
+        self.phone_snapshot = None
+        self.touch_target = None
         self.buttons = []
         self.running = True
         self.session_score = 0
@@ -969,6 +974,7 @@ class Game:
         if state == "shop":
             self.shop_return = self.state
         self.state = state
+        self.touch_target = None
         self.buttons.clear()
 
     # PLAYER PROFILES AND LEADERBOARD
@@ -1026,7 +1032,8 @@ class Game:
         self.new_name = ""
         self.name_error = ""
         self.show("new_player")
-        pygame.key.start_text_input()
+        if not self.phone_active:
+            pygame.key.start_text_input()
 
     def create_player(self):
         name = " ".join(self.new_name.split())
@@ -1469,9 +1476,10 @@ class Game:
         if controls == "Mouse":
             movement.update(0, 0)
         mouse_target = None
-        if controls == "Mouse" or (controls == "Hybrid" and not keyboard_held):
-            mouse = self.mouse_on_picture(pygame.mouse.get_pos())
-            if pygame.mouse.get_focused() and FIELD.collidepoint(mouse):
+        if self.phone_active or controls == "Mouse" or (controls == "Hybrid" and not keyboard_held):
+            mouse = self.touch_target if self.phone_active else self.mouse_on_picture(pygame.mouse.get_pos())
+            focused = self.phone_active or pygame.mouse.get_focused()
+            if mouse and focused and not (self.phone_active and keyboard_held) and FIELD.collidepoint(mouse):
                 mouse_target = pygame.Vector2(mouse)
                 # Match the bear's allowed center positions at the field edges.
                 mouse_target.x = max(FIELD.left + 25, min(FIELD.right - 25, mouse_target.x))
@@ -1858,7 +1866,7 @@ class Game:
         game_y = (y - picture.top) * HEIGHT // picture.height
         return (game_x, game_y)
 
-    def button(self, label, rect, action=None, size=24):
+    def button(self, label, rect, action=None, size=24, phone_label=None):
         rect = pygame.Rect(rect)
         mouse_position = self.mouse_on_picture(pygame.mouse.get_pos())
         hovered = action is not None and rect.collidepoint(mouse_position)
@@ -1868,6 +1876,8 @@ class Game:
         pygame.draw.rect(self.screen, color, rect, border_radius=9)
         self.text(label, rect.centerx, rect.centery - size // 3, size,
                   CREAM if action else UI_COLORS["Disabled Text"], center=True)
+        if self.phone_active and self.state in ("menu", "modes", "players", "adventure"):
+            self.phone_options.append((phone_label or label, rect.center, action is not None))
         if action:
             self.buttons.append((rect, action))
 
@@ -2290,7 +2300,8 @@ class Game:
             y = 120 + index * 76
             width = 584 if self.selecting_startup_player else 465
             rect = pygame.Rect(108, y, width, 70)
-            self.button("", rect, lambda name=name: self.switch_player(name))
+            self.button("", rect, lambda name=name: self.switch_player(name),
+                        phone_label=f"{label} · Level {player['unlocked_level']} · {player['coins']:,} coins")
             # Small portrait keeps the bear and its equipped accessory recognizable.
             portrait = pygame.Surface((80, 80), pygame.SRCALPHA)
             draw_bear(portrait, (40, 40), player["equipped_accessory"], player["selected_bear"])
@@ -2700,6 +2711,8 @@ class Game:
         self.button("World map", (405, 534, 135, 46), lambda: self.show("map"))
 
     def draw(self):
+        self.phone_active = bool(self.phone and self.phone.active)
+        self.phone_options.clear()
         self.screen.fill(UI_COLORS["Background"])
         self.buttons.clear()
         screens = {
@@ -2736,6 +2749,43 @@ class Game:
             scaled_screen = scale(self.screen, picture.size)
             window.blit(scaled_screen, picture)
         pygame.display.flip()
+        self.update_phone_menu()
+
+    def update_phone_menu(self):
+        if not self.phone_active:
+            self.phone_snapshot = None
+            self.touch_target = None
+            return
+        subtitle = ""
+        if self.state == "players" and self.selecting_startup_player:
+            subtitle = "Choose your player or start a new adventure."
+        elif self.state in ("players", "menu", "adventure"):
+            subtitle = f"{self.player_name} · {self.saved['coins']:,} Berry Coins"
+        options = tuple(self.phone_options) if not self.dev_open else ()
+        snapshot = (self.state, subtitle, options, self.name_error, self.warning, self.dev_open)
+        if snapshot != self.phone_snapshot:
+            self.phone_snapshot = snapshot
+            self.phone.render(json.dumps(snapshot))
+
+    def handle_phone_input(self):
+        if not self.phone_active:
+            return
+        for screen, kind, value in json.loads(str(self.phone.take())):
+            if screen != self.state:
+                continue
+            if kind == "name" and screen == "new_player":
+                self.new_name = value[:20]
+                self.create_player()
+            elif kind == "back" and screen == "new_player":
+                self.show("players")
+            elif kind == "steer" and screen == "play" and not self.focus_paused and not self.dev_open:
+                if FIELD.collidepoint(value):
+                    self.touch_target = tuple(value)
+            elif kind == "tap":
+                for rect, action in self.buttons:
+                    if rect.collidepoint(value):
+                        action()
+                        break
 
     # KEYBOARD AND MOUSE INPUT
     # Menu clicks and the hidden teleport are handled here. Held movement keys are read in update_play.
@@ -2835,7 +2885,10 @@ class Game:
             elapsed = self.clock.tick() / 1000
             self.animation_time += elapsed
             was_playing = self.state == "play" and not self.dev_open and not self.focus_paused
+            self.handle_phone_input()
             for event in pygame.event.get():
+                if self.phone_active and self.state == "new_player" and event.type in (pygame.KEYDOWN, pygame.TEXTINPUT):
+                    continue
                 self.handle_event(event)
                 if not self.running:
                     break
