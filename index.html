@@ -44,10 +44,25 @@
     .phone.portrait-round #stage { position:fixed; inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); margin:0; width:auto; height:auto; aspect-ratio:auto; }
     .portrait-round footer { display:none; }
     .portrait-round body { overflow:hidden; overscroll-behavior:none; }
+    #scores-dialog { width:min(94vw,30rem); max-height:90dvh; overflow:auto; padding:20px; border:1px solid #76917c; border-radius:16px; background:#23342c; color:#fff4d5; }
+    #scores-dialog::backdrop { background:#101a15cc; }
+    #scores-dialog h2 { margin:0; font:700 1.8rem Georgia,serif; }
+    #scores-dialog button,#public-nickname { min-height:44px; font:inherit; }
+    #scores-heading,#score-actions,#post-score { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    #scores-heading { justify-content:space-between; }
+    #post-score label { flex-basis:100%; } #public-nickname { flex:1; min-width:8rem; width:8rem; border-radius:6px; padding:6px 10px; }
+    #score-rows { padding-left:2.5rem; } #score-rows li { padding:7px 0; border-bottom:1px solid #4b6452; overflow-wrap:anywhere; } #score-rows strong { float:right; color:#f4d38b; }
   </style>
 </head>
 <body>
   <div id="phone-viewport" aria-hidden="true"></div>
+    <dialog id="scores-dialog" aria-labelledby="scores-title">
+      <div id="scores-heading"><h2 id="scores-title">Global Scoreboard</h2><button id="close-scores" type="button">Close</button></div>
+      <p>Top 40 scores in the 30-second Speed Run.</p>
+      <ol id="score-rows"></ol><p id="scores-status" role="status"></p>
+      <form id="post-score" hidden><label for="public-nickname">Public nickname</label><input id="public-nickname" maxlength="20" required autocomplete="off"><button id="submit-score">Post my best</button></form>
+      <p id="score-hint"></p><div id="score-actions"><button id="refresh-scores" type="button">Refresh</button><button id="remove-score" type="button" hidden>Remove my entry</button></div>
+    </dialog>
   <main>
     <section id="phone-menu" aria-labelledby="phone-title" hidden>
       <h1 id="phone-title">Bears and Berries</h1><p id="phone-subtitle"></p>
@@ -177,7 +192,58 @@
       if (!document.fullscreenEnabled) get('fullscreen').hidden = true;
     })();
   </script>
+  <script>
+    (() => {
+      const endpoint = 'https://script.google.com/macros/s/AKfycbxR8vzY6jgiDzkEt-cS1WjUOeMCf_jvpfDFunYyac2xS_-whinOeCae4zoM5GJqHwFuUQ/exec';
+      const get = id => document.getElementById(id);
+      const dialog = get('scores-dialog'), status = get('scores-status'), input = get('public-nickname');
+      let profile = '', entry = {}, canPost = false, busy = false, visit = 0;
+      const prefix = 'bear-and-berries.speed-board.v1.';
+      function read(name) { try { return JSON.parse(localStorage.getItem(prefix+name) || '{}') || {}; } catch { return {}; } }
+      function save(name, data) { try { localStorage.setItem(prefix+name,JSON.stringify(data)); return true; } catch { return false; } }
+      function controls() {
+        get('post-score').hidden = !(canPost && entry.best > 0);
+        get('remove-score').hidden = !(canPost && entry.posted);
+        for (const id of ['submit-score','refresh-scores','remove-score']) get(id).disabled = busy;
+        get('score-hint').textContent = canPost && entry.best ? 'Your best: '+entry.best.toLocaleString()+' points. Posting shares your nickname and score.' : 'Finish a Speed Run with at least one point to post your best.';
+      }
+      async function request(action) {
+        if (busy) return;
+        const version = visit;
+        busy = true; controls();
+        status.textContent = action === 'read' ? 'Loading scores…' : 'Saving…';
+        try {
+          let options = {credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(20000)};
+          if (action !== 'read') {
+            if (!canPost) throw Error('Choose a player first.');
+            if (!entry.key) entry.key = crypto.randomUUID();
+            if (!save(profile,entry)) throw Error('Enable browser storage to manage your entry.');
+            options.method = 'POST'; options.body = new URLSearchParams({action,key:entry.key,name:input.value.trim(),score:String(entry.best || 0)});
+          }
+          const response = await fetch(endpoint,options);
+          if (!response.ok) throw Error('Scoreboard unavailable.');
+          const data = await response.json();
+          if (version !== visit) return;
+          if (!data.ok || !Array.isArray(data.rows)) throw Error(data.message || 'Could not load scores.');
+          const list = get('score-rows'); list.replaceChildren();
+          for (const row of data.rows) { const li = document.createElement('li'), points = document.createElement('strong'); points.textContent = Number(row.score).toLocaleString(); li.append(points,document.createTextNode(row.name)); list.append(li); }
+          if (action !== 'read') { entry.posted = action === 'post' && data.rank > 0; if(action === 'post') entry.nickname = input.value.trim(); save(profile,entry); }
+          status.textContent = action === 'post' ? (data.rank ? 'Posted. You rank #'+data.rank+'.' : 'Your score is outside the top 40.') : action === 'remove' ? 'Your entry was removed.' : data.rows.length ? '' : 'No scores yet. Be the first!';
+        } catch (e) { if (version === visit) status.textContent = e.name === 'TypeError' || e.name === 'TimeoutError' ? 'Could not reach the scoreboard. Try again.' : e.message; }
+        finally { if (version === visit) { busy = false; controls(); } }
+      }
+      window.berryScores = {
+        record(name,score) { const data = read(name); data.best = Math.max(data.best || 0,score); save(name,data); },
+        open(name,eligible) { if(dialog.open) return; visit++; busy = false; profile=name; canPost=eligible; entry=read(name); input.value=entry.nickname || ''; get('score-rows').replaceChildren(); dialog.showModal(); controls(); request('read'); }
+      };
+      get('close-scores').onclick = () => dialog.close();
+      dialog.addEventListener('cancel',event=>{ if(busy && get('scores-status').textContent === 'Saving…') event.preventDefault(); });
+      get('post-score').onsubmit = event => { event.preventDefault(); if(input.value.trim()) request('post'); };
+      get('refresh-scores').onclick = () => request('read'); get('remove-score').onclick = () => request('remove');
+      for (const kind of ['keydown','keyup','keypress','mousedown','mouseup','touchstart','touchend']) dialog.addEventListener(kind,e => e.stopPropagation());
+    })();
+  </script>
   <script type="module" src="https://pyscript.net/releases/2026.7.1/core.js" onerror="showGameError()"></script>
-  <script type="py-game" src="./game.py?v=portrait2" target="canvas"></script>
+  <script type="py-game" src="./game.py?v=globalscore1" target="canvas"></script>
 </body>
 </html>
