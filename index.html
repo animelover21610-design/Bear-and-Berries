@@ -40,9 +40,14 @@
     #player-name { background:#23342c; color:#fff4d5; border:1px solid #91aa89; }
     #phone-note { color:#ffda90; }
     @media (orientation:landscape) and (max-height:500px) { .phone footer { margin:2px 0 0; } .phone footer button { padding:2px 12px; } .phone #stage { width:min(100%,calc((100svh - 56px - env(safe-area-inset-top) - env(safe-area-inset-bottom))*1.25)); } }
+    #phone-viewport { position:fixed; inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); visibility:hidden; pointer-events:none; }
+    .phone.portrait-round #stage { position:fixed; inset:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); margin:0; width:auto; height:auto; aspect-ratio:auto; }
+    .portrait-round footer { display:none; }
+    .portrait-round body { overflow:hidden; overscroll-behavior:none; }
   </style>
 </head>
 <body>
+  <div id="phone-viewport" aria-hidden="true"></div>
   <main>
     <section id="phone-menu" aria-labelledby="phone-title" hidden>
       <h1 id="phone-title">Bears and Berries</h1><p id="phone-subtitle"></p>
@@ -94,6 +99,13 @@
       const desktopHint = hint.textContent;
       const titles = { players:'Choose a player', menu:'Bears and Berries', modes:'Choose a mode', adventure:'My Adventure', new_player:'New player' };
       let screen = '', pending = [], gesture = null;
+      let portraitHeight = 0;
+      function measurePhone() {
+        const r = get('phone-viewport').getBoundingClientRect();
+        portraitHeight = media.matches && r.height > r.width && r.width > 0
+          ? Math.round(460 * r.height / r.width) : 0;
+      }
+      new ResizeObserver(measurePhone).observe(get('phone-viewport'));
       function send(kind, value) {
         if (!screen || !media.matches) return;
         if (kind === 'steer' && pending.length && pending[pending.length - 1][1] === kind) pending.pop();
@@ -101,11 +113,12 @@
       }
       function close() {
         screen = ''; pending = []; gesture = null;
+        document.documentElement.classList.remove('portrait-round');
         panel.hidden = pad.hidden = true;
         document.body.classList.remove('menu-open');
         hint.textContent = media.matches ? 'Tap to choose.' : desktopHint;
       }
-      function sync() { document.documentElement.classList.toggle('phone',media.matches); close(); }
+      function sync() { document.documentElement.classList.toggle('phone',media.matches); close(); measurePhone(); }
       sync(); media.addEventListener('change',sync);
       function render(payload) {
         if (!media.matches) return;
@@ -135,12 +148,13 @@
           b.onclick = () => send('tap',center); options.append(b);
         }
       }
-      window.phoneControls = { get active() { return media.matches; }, render, close,
+      window.phoneControls = { get active() { return media.matches; }, get portraitHeight() { return portraitHeight; },
+        setPortrait(on) { gesture = null; pending = []; document.documentElement.classList.toggle('portrait-round',on); }, render, close,
         take() { const data = pending; pending = []; return JSON.stringify(data); } };
       form.onsubmit = event => { event.preventDefault(); send('name',input.value); };
       get('name-back').onclick = () => send('back',null);
       for (const kind of ['keydown','keyup','keypress']) form.addEventListener(kind,event => event.stopPropagation());
-      function point(e) { const r = pad.getBoundingClientRect(); return [Math.floor((e.clientX-r.left)*800/r.width), Math.floor((e.clientY-r.top)*640/r.height)]; }
+      function point(e) { const r = pad.getBoundingClientRect(); return [Math.floor((e.clientX-r.left)*canvas.width/r.width), Math.floor((e.clientY-r.top)*canvas.height/r.height)]; }
       pad.onpointerdown = e => {
         if (!e.isPrimary || e.button !== 0) return;
         e.preventDefault(); e.stopPropagation(); pad.setPointerCapture(e.pointerId);
@@ -164,6 +178,6 @@
     })();
   </script>
   <script type="module" src="https://pyscript.net/releases/2026.7.1/core.js" onerror="showGameError()"></script>
-  <script type="py-game" src="./game.py?v=touch1" target="canvas"></script>
+  <script type="py-game" src="./game.py?v=portrait2" target="canvas"></script>
 </body>
 </html>
