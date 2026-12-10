@@ -62,13 +62,14 @@
     #phone-info span,#phone-options .card-line { margin-top:3px; font-size:.94rem; color:#e2e9d8; }
     #phone-menu [data-selected=true] { border-color:#efd798; color:#ffe5a7; }
     #phone-info:not(:empty) { margin-bottom:16px; }
+    #score-filters { display:grid; gap:8px; margin-top:12px; } #score-filters label { display:grid; gap:4px; } #score-filters select { width:100%; min-height:44px; padding:8px; border-radius:6px; color:inherit; background:#293e33; font:inherit; }
   </style>
 </head>
 <body>
   <div id="phone-viewport" aria-hidden="true"></div>
     <dialog id="scores-dialog" aria-labelledby="scores-title">
       <div id="scores-heading"><h2 id="scores-title">Global Scoreboard</h2><button id="close-scores" type="button">Close</button></div>
-      <p>Top 40 scores in the 30-second Speed Run.</p>
+      <div id="score-filters"><label>Ranking <select id="score-type"><option value="speed">Speed Run</option><option value="level">By level</option><option value="region">By region</option></select></label><label id="region-filter" hidden>Region <select id="score-region"></select></label><label id="level-filter" hidden>Level <select id="score-level"></select></label></div><p id="score-caption"></p>
       <ol id="score-rows"></ol><p id="scores-status" role="status"></p>
       <form id="post-score" hidden><label for="public-nickname">Public nickname</label><input id="public-nickname" maxlength="20" required autocomplete="off"><button id="submit-score">Post my best</button></form>
       <p id="score-hint"></p><div id="score-actions"><button id="refresh-scores" type="button">Refresh</button><button id="remove-score" type="button" hidden>Remove my entry</button></div>
@@ -228,13 +229,30 @@
       const dialog = get('scores-dialog'), status = get('scores-status'), input = get('public-nickname');
       let profile = '', entry = {}, canPost = false, busy = false, visit = 0;
       const prefix = 'bear-and-berries.speed-board.v1.';
-      function read(name) { try { return JSON.parse(localStorage.getItem(prefix+name) || '{}') || {}; } catch { return {}; } }
-      function save(name, data) { try { localStorage.setItem(prefix+name,JSON.stringify(data)); return true; } catch { return false; } }
+      let catalog = {regions:[],levels:[],scores:{}}, scope = 'speed';
+      function localKey(name) { return prefix + name + (scope === 'speed' ? '' : '\u0000'+scope); }
+      function selectOptions(select, rows) { select.replaceChildren(...rows.map(([id,name])=>new Option(name,String(id)))); }
+      function changeBoard(rebuild) {
+        const kind = get('score-type').value, region = Number(get('score-region').value) || 1;
+        if (rebuild) selectOptions(get('score-level'),catalog.levels.slice((region-1)*10,region*10).map((name,i)=>[(region-1)*10+i+1,((region-1)*10+i+1)+'. '+name]));
+        get('region-filter').hidden = kind === 'speed'; get('level-filter').hidden = kind !== 'level';
+        scope = kind === 'speed' ? 'speed' : kind+'-'+(kind === 'region' ? region : get('score-level').value);
+        visit++; busy=false; entry=read(profile);
+        const scores=catalog.scores || {};
+        if (kind === 'level') entry.best = Number(scores[get('score-level').value]) || 0;
+        if (kind === 'region') entry.best = Array.from({length:10},(_,i)=>Number(scores[(region-1)*10+i+1])||0).reduce((a,b)=>a+b,0);
+        get('score-caption').textContent = kind === 'speed' ? 'Top 40 scores in the 30-second Speed Run.' : kind === 'region' ? 'Top 40 totals. Your best score on each level in this region counts once.' : 'Top 40 personal bests on this level.';
+        get('score-rows').replaceChildren(); input.value=entry.nickname || ''; controls(); request('read');
+      }
+      get('score-type').onchange=()=>changeBoard(true); get('score-region').onchange=()=>changeBoard(true); get('score-level').onchange=()=>changeBoard(false);
+      function read(name) { try { return JSON.parse(localStorage.getItem(localKey(name)) || '{}') || {}; } catch { return {}; } }
+      function save(name, data) { try { localStorage.setItem(localKey(name),JSON.stringify(data)); return true; } catch { return false; } }
       function controls() {
+        for (const id of ['score-type','score-region','score-level']) get(id).disabled = busy && status.textContent === 'Saving…';
         get('post-score').hidden = !(canPost && entry.best > 0);
         get('remove-score').hidden = !(canPost && entry.posted);
         for (const id of ['submit-score','refresh-scores','remove-score']) get(id).disabled = busy;
-        get('score-hint').textContent = canPost && entry.best ? 'Your best: '+entry.best.toLocaleString()+' points. Posting shares your nickname and score.' : 'Finish a Speed Run with at least one point to post your best.';
+        get('score-hint').textContent = canPost && entry.best ? 'Your best: '+entry.best.toLocaleString()+' points. Posting shares your nickname and score.' : (scope === 'speed' ? 'Finish a Speed Run with at least one point to post your best.' : 'Earn points here to post your best.');
       }
       async function request(action) {
         if (busy) return;
@@ -249,11 +267,11 @@
             if (!save(profile,entry)) throw Error('Enable browser storage to manage your entry.');
             options.method = 'POST'; options.body = new URLSearchParams({action,key:entry.key,name:input.value.trim(),score:String(entry.best || 0)});
           }
-          const response = await fetch(endpoint,options);
+          const response = await fetch(endpoint+'?scope='+encodeURIComponent(scope),options);
           if (!response.ok) throw Error('Scoreboard unavailable.');
           const data = await response.json();
           if (version !== visit) return;
-          if (!data.ok || !Array.isArray(data.rows)) throw Error(data.message || 'Could not load scores.');
+          if (!data.ok || (scope !== 'speed' && action === 'read' && data.scope !== scope) || !Array.isArray(data.rows)) throw Error(data.message || 'Could not load scores.');
           const list = get('score-rows'); list.replaceChildren();
           for (const row of data.rows) { const li = document.createElement('li'), points = document.createElement('strong'); points.textContent = Number(row.score).toLocaleString(); li.append(points,document.createTextNode(row.name)); list.append(li); }
           if (action !== 'read') { entry.posted = action === 'post' && data.rank > 0; if(action === 'post') entry.nickname = input.value.trim(); save(profile,entry); }
@@ -262,8 +280,17 @@
         finally { if (version === visit) { busy = false; controls(); } }
       }
       window.berryScores = {
-        record(name,score) { const data = read(name); data.best = Math.max(data.best || 0,score); save(name,data); },
-        open(name,eligible) { if(dialog.open) return; visit++; busy = false; profile=name; canPost=eligible; entry=read(name); input.value=entry.nickname || ''; get('score-rows').replaceChildren(); dialog.showModal(); controls(); request('read'); }
+        record(name,score) { const previous=scope; scope='speed'; try { const data=read(name); data.best=Math.max(data.best || 0,score); save(name,data); } finally { scope=previous; } },
+        open(name,eligible,raw) {
+          if(dialog.open) return;
+          catalog = raw ? JSON.parse(raw) : {regions:[],levels:[],scores:{},initial:'speed'};
+          profile=name; canPost=eligible; const [kind,id]=catalog.initial.split('-');
+          get('score-type').value=kind; selectOptions(get('score-region'),catalog.regions.map((n,i)=>[i+1,n]));
+          if (kind==='region') get('score-region').value=id;
+          if (kind==='level') get('score-region').value=Math.ceil(Number(id)/10);
+          dialog.showModal(); changeBoard(true);
+          if(kind==='level' && get('score-level').value!==id){ get('score-level').value=id; changeBoard(false); }
+        }
       };
       get('close-scores').onclick = () => dialog.close();
       dialog.addEventListener('cancel',event=>{ if(busy && get('scores-status').textContent === 'Saving…') event.preventDefault(); });
@@ -273,6 +300,6 @@
     })();
   </script>
   <script type="module" src="https://pyscript.net/releases/2026.7.1/core.js" onerror="showGameError()"></script>
-  <script type="py-game" src="./game.py?v=mobilepages2" target="canvas"></script>
+  <script type="py-game" src="./game.py?v=campaignrank2" target="canvas"></script>
 </body>
 </html>
