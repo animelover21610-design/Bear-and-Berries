@@ -936,6 +936,7 @@ class Game:
         self.phone = getattr(window, "phoneControls", None)
         self.phone_active = False
         self.phone_options = []
+        self.phone_details = []
         self.phone_snapshot = None
         self.touch_target = None
         self.buttons = []
@@ -1853,6 +1854,8 @@ class Game:
     # MENUS, MAP, AND SCOREBOARD
     # The draw methods below control labels, button placement, and each screen's layout.
     def text(self, value, x, y, size=24, color=CREAM, center=False):
+        if self.phone_active and self.state in ("result", "regional_result") and value:
+            self.phone_details.append(str(value))
         image = self.fonts[size].render(str(value), True, color)
         rect = image.get_rect(midtop=(x, y)) if center else image.get_rect(topleft=(x, y))
         self.screen.blit(image, rect)
@@ -1884,9 +1887,13 @@ class Game:
         if action is None:
             color = UI_COLORS["Disabled Button"]
         pygame.draw.rect(self.screen, color, rect, border_radius=9)
+        if self.phone_active and self.state in ("result", "regional_result"):
+            detail_count = len(self.phone_details)
         self.text(label, rect.centerx, rect.centery - size // 3, size,
                   CREAM if action else UI_COLORS["Disabled Text"], center=True)
-        if self.phone_active and self.state in ("menu", "modes", "players", "adventure"):
+        if self.phone_active and self.state in ("result", "regional_result"):
+            del self.phone_details[detail_count:]
+        if self.phone_active and self.state in ("menu", "modes", "players", "adventure", "result", "regional_result", "shop", "map", "help"):
             self.phone_options.append((phone_label or label, rect.center, action is not None))
         if action:
             self.buttons.append((rect, action))
@@ -1932,6 +1939,8 @@ class Game:
         self.button("Back", (300, 550, 200, 46), lambda: self.show("menu"))
 
     def draw_adventure(self):
+        if self.owner_can_test():
+            self.button("Dev tools · hehe", (600, 540, 170, 52), self.toggle_dev)
         self.header("My Adventure", f"Playing as {self.player_name}")
         for index, (label, screen) in enumerate((("Player Profiles", "players"),
                 ("Local Leaderboard", "leaderboard"), ("Achievements", "achievements"),
@@ -2002,7 +2011,13 @@ class Game:
         self.button("Restore Defaults",(225,500,350,45),self.reset_display)
         self.button("Back",(300,565,200,45),lambda:self.show("settings"))
 
+    def owner_can_test(self):
+        account = getattr(window, "bearAccount", None)
+        return bool(account and account.isOwner)
+
     def toggle_dev(self):
+        if not self.owner_can_test():
+            return
         if self.dev_backup is None:
             # Swap the entire profile collection. No developer save reaches disk.
             self.dev_backup = (self.profiles, self.player_name, self.session_score)
@@ -2208,6 +2223,11 @@ class Game:
         else:
             rows = [(kind+" Berry", f"Level {level}: {description}")
                     for kind, (_, level, _, description) in MAGIC_BERRIES.items()]
+        if self.phone_active:
+            if self.help_tab == "Controls":
+                rows = [("Touch", "Tap a berry or drag your finger to guide your bear."),
+                        ("Pause", "In portrait, tap Pause to take a break.")] + rows[3:]
+            self.phone_details.extend([name, description] for name, description in rows)
         for index, (name, description) in enumerate(rows):
             y = 166 + index*54 if self.help_tab in ("Hazards", "Controls") else 170 + index*60
             pygame.draw.rect(self.screen, UI_COLORS["Panel"], (40,y,720,53), border_radius=9)
@@ -2254,7 +2274,7 @@ class Game:
                 label = f"Buy: {cost:,} coins"
                 if self.saved["coins"] >= cost:
                     action = lambda row=row: self.choose_bear(row)
-            self.button(label, (x + 14, y + 124, 212, 34), action, 20)
+            self.button(label, (x + 14, y + 124, 212, 34), action, 20, phone_label=f"{name}\n{ability}\n{label}")
 
     def change_volume(self, key, amount):
         self.saved[key] = max(0, min(100, self.saved[key] + amount))
@@ -2398,7 +2418,13 @@ class Game:
             name, target, seconds = LEVELS[level - 1]
             unlocked = level <= self.saved["unlocked_level"]
             action = (lambda level=level: self.start_level(level)) if unlocked else None
-            self.button(str(level), (x - 25, y - 26, 50, 52), action, 30)
+            mobile_name = FINALES[level][0] if level in FINALES else name
+            goal = f"{round(target * sf):,} pts · {math.ceil(seconds * tf + bonus)}s"
+            if level in FINALES:
+                goal += f" · {FINALES[level][3]}: {FINALES[level][2]}"
+            status = f"Best {self.saved['best_scores'].get(str(level), 0):,} · {self.saved['stars'].get(str(level), 0)}/3 stars" if unlocked else "Locked"
+            self.button(str(level), (x - 25, y - 26, 50, 52), action, 30,
+                        phone_label=f"{level}. {mobile_name}\n{goal}\n{status}")
             card = pygame.Rect(155, y - 33, 585, 66)
             color = UI_COLORS["Button Hover"] if unlocked and card.collidepoint(mouse) else UI_COLORS["Panel"]
             if not unlocked:
@@ -2481,7 +2507,8 @@ class Game:
                 label = f"Buy for {price:,} coins"
                 if self.saved["coins"] >= price:
                     action = lambda item=item: self.buy_or_equip(item, accessory)
-            self.button(label, (520, y + 13, 221, 46), action, 20)
+            self.button(label, (520, y + 13, 221, 46), action, 20,
+                        phone_label=f"{name}\n{description}\n{label}")
         if accessory:
             self.text(f"Equipped: {self.saved['equipped_accessory'] or 'None'}", 40, 540, 20, GOLD)
         else:
@@ -2809,6 +2836,7 @@ class Game:
         self.resize_round()
         self.phone_active = bool(self.phone and self.phone.active)
         self.phone_options.clear()
+        self.phone_details.clear()
         self.screen.fill(UI_COLORS["Background"])
         self.buttons.clear()
         screens = {
@@ -2865,8 +2893,20 @@ class Game:
             subtitle = "Choose your player or start a new adventure."
         elif self.state in ("players", "menu", "adventure"):
             subtitle = f"{self.player_name} · {self.saved['coins']:,} Berry Coins"
+        heading = ""
+        if self.state == "map":
+            heading = REGIONS[self.page][0]
+            subtitle = f"Region {self.page + 1} of {len(REGIONS)} · Page {self.map_half + 1}/2"
+        elif self.state == "shop":
+            heading = "Regional Berry Shop" if self.saved["pending_shop"] else "Berry Shop"
+            subtitle = f"{self.saved['coins']:,} coins · {self.shop_department}"
+        elif self.state == "help":
+            subtitle = self.help_tab
+        elif self.state in ("result", "regional_result") and self.phone_details:
+            heading = self.phone_details.pop(0)
+            subtitle = self.phone_details.pop(0) if self.phone_details else ""
         options = tuple(self.phone_options) if not self.dev_open else ()
-        snapshot = (self.state, subtitle, options, self.name_error, self.warning, self.dev_open)
+        snapshot = (self.state, subtitle, options, self.name_error, self.warning, self.dev_open, heading, tuple(self.phone_details))
         if snapshot != self.phone_snapshot:
             self.phone_snapshot = snapshot
             self.phone.render(json.dumps(snapshot))
@@ -2967,7 +3007,7 @@ class Game:
                     self.running = False
                 else:
                     self.show("menu")
-            elif event.key == pygame.K_x and self.state == "play":
+            elif event.key == pygame.K_x and self.state == "play" and self.dev_backup is not None and self.owner_can_test():
                 # The secret X key jumps to a random berry when one is available.
                 fresh_positions = [position for position, kind in self.berries if kind != SPOILED_BERRY]
                 destination = random.choice(fresh_positions) if fresh_positions else self.field.center
@@ -2989,6 +3029,8 @@ class Game:
             elapsed = self.clock.tick() / 1000
             self.animation_time += elapsed
             was_playing = self.state == "play" and not self.dev_open and not self.focus_paused
+            if self.dev_backup is not None and not self.owner_can_test():
+                self.exit_dev()
             self.handle_phone_input()
             for event in pygame.event.get():
                 if self.phone_active and self.state == "new_player" and event.type in (pygame.KEYDOWN, pygame.TEXTINPUT):
