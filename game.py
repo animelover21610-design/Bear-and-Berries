@@ -1952,7 +1952,13 @@ class Game:
     def open_global_scores(self):
         board = getattr(window, "berryScores", None)
         if board:
-            board.open(self.player_name, self.dev_backup is None and self.saving)
+            catalog = {"regions": [row[0] for row in REGIONS], "levels": [row[0] for row in LEVELS],
+                       "scores": self.saved["best_scores"], "initial": "speed"}
+            if self.state == "result" and self.mode == "adventure":
+                catalog["initial"] = f"level-{self.level}"
+            elif self.state == "regional_result":
+                catalog["initial"] = f"region-{region_for(self.saved['regional_result']['level']) + 1}"
+            board.open(self.player_name, self.dev_backup is None and self.saving, json.dumps(catalog))
 
     def draw_statistics(self):
         self.header("Statistics", self.player_name)
@@ -2715,6 +2721,7 @@ class Game:
         self.text("All regions completed!" if last else "Next region unlocked!", 400, 448, 24, GOLD, center=True)
         self.button("Finish adventure" if last else "Continue to next region", (220, 475, 360, 45),
                     lambda: self.leave_regional_result("menu" if last else "next"))
+        self.button("Regional rankings", (595, 475, 183, 45), self.open_global_scores, 20)
         self.button("Replay level", (145, 540, 245, 45), lambda: self.leave_regional_result("replay"))
         self.button("World map", (410, 540, 245, 45), lambda: self.leave_regional_result("map"))
 
@@ -2752,6 +2759,8 @@ class Game:
         elif self.won and self.level < len(LEVELS):
             self.button("Next level", (260, 416, 280, 46),
                         lambda: self.start_level(self.level + 1))
+        if not self.endless:
+            self.button("Level rankings", (555, 475, 215, 46), self.open_global_scores, 20)
         self.button("New endless run" if self.endless else "Replay level", (260, 475, 280, 46), self.begin_endless if self.endless else lambda: self.start_level(self.level))
         self.button("Shop", (260, 534, 135, 46), lambda: self.show("shop"))
         self.button("World map", (405, 534, 135, 46), lambda: self.show("map"))
