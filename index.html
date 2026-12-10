@@ -52,6 +52,16 @@
     #scores-heading { justify-content:space-between; }
     #post-score label { flex-basis:100%; } #public-nickname { flex:1; min-width:8rem; width:8rem; border-radius:6px; padding:6px 10px; }
     #score-rows { padding-left:2.5rem; } #score-rows li { padding:7px 0; border-bottom:1px solid #4b6452; overflow-wrap:anywhere; } #score-rows strong { float:right; color:#f4d38b; }
+    .phone body.menu-open { display:block; }
+    .menu-open #stage { position:fixed; inset:0; width:1px; height:1px; overflow:hidden; }
+    #phone-menu { padding-bottom:max(2rem,env(safe-area-inset-bottom)); }
+    #phone-info { display:grid; gap:7px; }
+    #phone-info:empty { display:none; }
+    #phone-info p { background:#2c3a33; padding:11px 14px; border-radius:8px; margin:0; }
+    #phone-info strong,#phone-info span,#phone-options .card-line { display:block; }
+    #phone-info span,#phone-options .card-line { margin-top:3px; font-size:.94rem; color:#e2e9d8; }
+    #phone-menu [data-selected=true] { border-color:#efd798; color:#ffe5a7; }
+    #phone-info:not(:empty) { margin-bottom:16px; }
   </style>
 </head>
 <body>
@@ -66,7 +76,7 @@
   <main>
     <section id="phone-menu" aria-labelledby="phone-title" hidden>
       <h1 id="phone-title">Bears and Berries</h1><p id="phone-subtitle"></p>
-      <div id="phone-options"></div>
+      <div id="phone-info"></div><div id="phone-options"></div>
       <form id="phone-form" hidden><label for="player-name">Player name</label><input id="player-name" maxlength="20" autocomplete="off" enterkeyhint="done" required><button class="primary" type="submit">Create player</button><button id="name-back" type="button">Back</button></form>
       <p id="phone-note" role="status"></p>
     </section>
@@ -112,7 +122,7 @@
       const panel = get('phone-menu'), options = get('phone-options'), form = get('phone-form');
       const input = get('player-name'), pad = get('touch-pad'), hint = document.querySelector('footer span');
       const desktopHint = hint.textContent;
-      const titles = { players:'Choose a player', menu:'Bears and Berries', modes:'Choose a mode', adventure:'My Adventure', new_player:'New player' };
+      const titles = { players:'Choose a player', menu:'Bears and Berries', modes:'Choose a mode', adventure:'My Adventure', new_player:'New player', map:'World Map', shop:'Berry Shop', help:'How to Play', result:'Round results', regional_result:'Region complete' };
       let screen = '', pending = [], gesture = null;
       let portraitHeight = 0;
       function measurePhone() {
@@ -137,7 +147,7 @@
       sync(); media.addEventListener('change',sync);
       function render(payload) {
         if (!media.matches) return;
-        const [state, subtitle, choices, error, warning, developerOpen] = JSON.parse(payload);
+        const [state, subtitle, choices, error, warning, developerOpen, heading, details = []] = JSON.parse(payload);
         const changed = state !== screen;
         if (changed) { pending = []; gesture = null; if (screen === 'new_player') input.blur(); }
         screen = state;
@@ -146,7 +156,18 @@
         document.body.classList.toggle('menu-open',native);
         hint.textContent = state === 'play' ? 'Tap a berry or drag to guide your bear.' : 'Tap to choose.';
         if (!native) return;
-        get('phone-title').textContent = titles[state];
+        get('phone-title').textContent = heading || titles[state];
+        if (changed) window.scrollTo(0,0);
+        const info = get('phone-info'); info.replaceChildren();
+        for (let i = 0; i < details.length; i++) {
+          let value = details[i];
+          if (state === 'regional_result' && ['Final score','Time remaining','Level coins','Time taken','Regional bonus','Fastest completion'].includes(value)) value = [value,details[++i]];
+          const row = document.createElement('p');
+          for (const [index,line] of (Array.isArray(value) ? value : [value]).entries()) {
+            const cell = document.createElement(index ? 'span' : 'strong'); cell.textContent=line; row.append(cell);
+          }
+          info.append(row);
+        }
         get('phone-subtitle').textContent = state === 'new_player' ? 'Choose a name up to 20 characters.' : subtitle;
         get('phone-note').textContent = (state === 'new_player' && error) || warning || '';
         form.hidden = state !== 'new_player'; options.hidden = !form.hidden;
@@ -159,6 +180,14 @@
           const split = state === 'players' ? label.lastIndexOf(' · Level ') : -1;
           b.textContent = split >= 0 ? label.slice(0,split) : label;
           if (split >= 0) { const detail = document.createElement('small'); detail.textContent = label.slice(split+3); b.append(detail); }
+          if (label.includes('\n')) {
+            b.replaceChildren();
+            for (const [index,line] of label.split('\n').entries()) {
+              const span=document.createElement(index ? 'span' : 'strong');
+              if(index) span.className='card-line'; span.textContent=line; b.append(span);
+            }
+          }
+          if ((state === 'help' && label === subtitle) || (state === 'shop' && label.endsWith(' *'))) b.dataset.selected='true';
           if (label === 'PLAY') b.className = 'primary';
           b.onclick = () => send('tap',center); options.append(b);
         }
@@ -244,6 +273,6 @@
     })();
   </script>
   <script type="module" src="https://pyscript.net/releases/2026.7.1/core.js" onerror="showGameError()"></script>
-  <script type="py-game" src="./game.py?v=globalscore1" target="canvas"></script>
+  <script type="py-game" src="./game.py?v=mobilepages2" target="canvas"></script>
 </body>
 </html>
