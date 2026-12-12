@@ -421,9 +421,10 @@ def new_save():
 def load_profiles(path):
     """Migrate a single-player save into the default Player profile."""
     try:
-        raw = window.localStorage.getItem(STORAGE_KEY)
+        raw = window.bearAccount.readSave(STORAGE_KEY)
         if not raw:
-            return {"Player": new_save()}, "Player", ""
+            name = str(window.bearAccount.playerName or "Player")
+            return {name: new_save()}, name, ""
         data = json.loads(str(raw))
     except FileNotFoundError:
         return {"Player": new_save()}, "Player", ""
@@ -583,7 +584,7 @@ def normalize_player(data):
 def write_save(path, saved):
     """Keep each browser’s profiles across visits."""
     try:
-        window.localStorage.setItem(STORAGE_KEY, json.dumps(saved))
+        window.bearAccount.writeSave(STORAGE_KEY, json.dumps(saved))
     except Exception as error:
         raise OSError("Browser storage unavailable") from error
 
@@ -3069,6 +3070,7 @@ class Game:
 # STARTUP
 # Pygame starts here when you run this file directly.
 async def main():
+    await window.bearAccount.ready
     # Allow the device to choose its sample rate and speaker count.
     audio_changes = pygame.AUDIO_ALLOW_FREQUENCY_CHANGE | pygame.AUDIO_ALLOW_CHANNELS_CHANGE
     pygame.mixer.pre_init(44100, -16, 2, 512, allowedchanges=audio_changes)

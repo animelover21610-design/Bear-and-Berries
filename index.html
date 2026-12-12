@@ -64,8 +64,30 @@
     #phone-info:not(:empty) { margin-bottom:16px; }
     #score-filters { display:grid; gap:8px; margin-top:12px; } #score-filters label { display:grid; gap:4px; } #score-filters select { width:100%; min-height:44px; padding:8px; border-radius:6px; color:inherit; background:#293e33; font:inherit; }
   </style>
+  <style>
+    #account-dialog { width:min(92vw,26rem); background:#23342c; color:#fff4d5; border:1px solid #91aa89; border-radius:12px; padding:20px; }
+    #account-dialog::backdrop { background:#101a15cc; }
+    #account-dialog form, #account-dialog label { display:grid; gap:8px; }
+    #account-dialog input { min-height:44px; padding:8px; font:inherit; }
+    #account-dialog button, [data-account] { margin:4px 0; min-height:44px; }
+  </style>
 </head>
 <body>
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <h2 id="account-title">Cloud account</h2>
+    <p id="account-status" role="status"></p>
+    <form id="account-form">
+      <label>Username<input name="username" autocomplete="username" minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" title="3–20 letters, digits or underscores" required></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <button id="account-submit">Sign in</button>
+    </form>
+    <button id="account-mode" type="button">Create an account</button>
+    <button id="account-owner" type="button">Developer Google sign-in</button>
+    <button id="account-retry" hidden>Retry cloud save</button>
+    <button id="account-conflict" hidden>Use newer cloud save</button>
+    <button id="account-exit" hidden>Sign out</button>
+    <button id="account-close">Close</button>
+  </dialog>
   <div id="phone-viewport" aria-hidden="true"></div>
     <dialog id="scores-dialog" aria-labelledby="scores-title">
       <div id="scores-heading"><h2 id="scores-title">Global Scoreboard</h2><button id="close-scores" type="button">Close</button></div>
@@ -79,7 +101,7 @@
       <h1 id="phone-title">Bears and Berries</h1><p id="phone-subtitle"></p>
       <div id="phone-info"></div><div id="phone-options"></div>
       <form id="phone-form" hidden><label for="player-name">Player name</label><input id="player-name" maxlength="20" autocomplete="off" enterkeyhint="done" required><button class="primary" type="submit">Create player</button><button id="name-back" type="button">Back</button></form>
-      <p id="phone-note" role="status"></p>
+      <p id="phone-note" role="status"></p><button data-account hidden>Cloud account</button>
     </section>
     <section id="stage" aria-label="Bears and Berries game">
       <canvas id="canvas" width="800" height="640" tabindex="0" aria-label="Bears and Berries. Press Enter to play."></canvas>
@@ -90,7 +112,7 @@
         <button id="restart" hidden onclick="location.reload()">Play again</button>
       </div>
     </section>
-    <footer><span>Move with the mouse, arrow keys, or WASD.</span><button id="fullscreen" type="button">Fullscreen</button></footer>
+    <footer><span>Move with the mouse, arrow keys, or WASD.</span><button data-account hidden>Cloud account</button><button id="fullscreen" type="button">Fullscreen</button></footer>
   </main>
   <script>
     const canvas = document.querySelector("canvas");
@@ -230,7 +252,7 @@
       let profile = '', entry = {}, canPost = false, busy = false, visit = 0;
       const prefix = 'bear-and-berries.speed-board.v1.';
       let catalog = {regions:[],levels:[],scores:{}}, scope = 'speed';
-      function localKey(name) { return prefix + name + (scope === 'speed' ? '' : '\u0000'+scope); }
+      function localKey(name) { return prefix + window.bearAccount.scope + name + (scope === 'speed' ? '' : '\u0000'+scope); }
       function selectOptions(select, rows) { select.replaceChildren(...rows.map(([id,name])=>new Option(name,String(id)))); }
       function changeBoard(rebuild) {
         const kind = get('score-type').value, region = Number(get('score-region').value) || 1;
@@ -299,7 +321,9 @@
       for (const kind of ['keydown','keyup','keypress','mousedown','mouseup','touchstart','touchend']) dialog.addEventListener(kind,e => e.stopPropagation());
     })();
   </script>
+  <script src="./cloud-config.js"></script>
+  <script src="./cloud-account.js"></script>
   <script type="module" src="https://pyscript.net/releases/2026.7.1/core.js" onerror="showGameError()"></script>
-  <script type="py-game" src="./game.py?v=campaignrank2" target="canvas"></script>
+  <script type="py-game" src="./game.py?v=cloudaccounts1" target="canvas"></script>
 </body>
 </html>
