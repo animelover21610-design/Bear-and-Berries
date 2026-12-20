@@ -71,6 +71,17 @@
     #account-dialog input { min-height:44px; padding:8px; font:inherit; }
     #account-dialog button, [data-account] { margin:4px 0; min-height:44px; }
   </style>
+  <style>
+    .menu-description { padding:10px 14px; border-left:3px solid #789779; background:#293830; border-radius:5px; line-height:1.45; overflow-wrap:anywhere; }
+    .menu-description span,.menu-description strong { display:block; }
+    .menu-description strong { color:#f5d994; }
+    #phone-menu button { overflow-wrap:anywhere; }
+    .phone body.menu-open { overflow:auto; overscroll-behavior:auto; }
+    #account-dialog { max-height:90dvh; overflow:auto; }
+    #account-dialog input { min-width:0; width:100%; font-size:16px; }
+    .phone #account-dialog button { min-height:48px; }
+  </style>
+<style>.atlas-search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}.atlas-search input{min-width:0;padding:8px;font-size:16px}.atlas-search input,.atlas-search button{min-height:48px}</style>
 </head>
 <body>
   <dialog id="account-dialog" aria-labelledby="account-title">
@@ -170,50 +181,84 @@
       sync(); media.addEventListener('change',sync);
       function render(payload) {
         if (!media.matches) return;
-        const [state, subtitle, choices, error, warning, developerOpen, heading, details = []] = JSON.parse(payload);
+        const [state, heading, subtitle, rows, error, warning] = JSON.parse(payload);
         const changed = state !== screen;
-        if (changed) { pending = []; gesture = null; if (screen === 'new_player') input.blur(); }
+        if (changed) {
+          pending = [];
+          gesture = null;
+          if (screen === 'new_player') input.blur();
+        }
         screen = state;
-        const native = Object.hasOwn(titles,state) && !developerOpen;
-        panel.hidden = !native; pad.hidden = native;
-        document.body.classList.toggle('menu-open',native);
-        hint.textContent = state === 'play' ? 'Tap a berry or drag to guide your bear.' : 'Tap to choose.';
-        if (!native) return;
-        get('phone-title').textContent = heading || titles[state];
-        if (changed) window.scrollTo(0,0);
-        const info = get('phone-info'); info.replaceChildren();
-        for (let i = 0; i < details.length; i++) {
-          let value = details[i];
-          if (state === 'regional_result' && ['Final score','Time remaining','Level coins','Time taken','Regional bonus','Fastest completion'].includes(value)) value = [value,details[++i]];
-          const row = document.createElement('p');
-          for (const [index,line] of (Array.isArray(value) ? value : [value]).entries()) {
-            const cell = document.createElement(index ? 'span' : 'strong'); cell.textContent=line; row.append(cell);
-          }
-          info.append(row);
-        }
-        get('phone-subtitle').textContent = state === 'new_player' ? 'Choose a name up to 20 characters.' : subtitle;
+        const menu = state !== 'play';
+        panel.hidden = !menu;
+        pad.hidden = menu;
+        document.body.classList.toggle('menu-open', menu);
+        hint.textContent = menu ? 'Tap to choose.' : 'Tap or drag to guide your bear.';
+        if (!menu) return;
+        if (changed) window.scrollTo(0, 0);
+        get('phone-title').textContent = heading || titles[state] || 'Bears and Berries';
+        get('phone-subtitle').textContent = subtitle;
+        get('phone-subtitle').hidden = !subtitle;
         get('phone-note').textContent = (state === 'new_player' && error) || warning || '';
-        form.hidden = state !== 'new_player'; options.hidden = !form.hidden;
-        if (!form.hidden) { if (changed) input.value = ''; return; }
-        options.replaceChildren();
-        const pages = choices.some(([label,,enabled]) => enabled && ['Next','Previous'].includes(label));
-        for (const [label, center, enabled] of choices) {
-          if (!pages && ['Next','Previous'].includes(label)) continue;
-          const b = document.createElement('button'); b.type = 'button'; b.disabled = !enabled;
-          const split = state === 'players' ? label.lastIndexOf(' · Level ') : -1;
-          b.textContent = split >= 0 ? label.slice(0,split) : label;
-          if (split >= 0) { const detail = document.createElement('small'); detail.textContent = label.slice(split+3); b.append(detail); }
-          if (label.includes('\n')) {
-            b.replaceChildren();
-            for (const [index,line] of label.split('\n').entries()) {
-              const span=document.createElement(index ? 'span' : 'strong');
-              if(index) span.className='card-line'; span.textContent=line; b.append(span);
-            }
-          }
-          if ((state === 'help' && label === subtitle) || (state === 'shop' && label.endsWith(' *'))) b.dataset.selected='true';
-          if (label === 'PLAY') b.className = 'primary';
-          b.onclick = () => send('tap',center); options.append(b);
+        form.hidden = state !== 'new_player';
+        options.hidden = !form.hidden;
+        if (!form.hidden) {
+          if (changed) input.value = '';
+          return;
         }
+        const focused = options.contains(document.activeElement) ? document.activeElement.dataset.action : null;
+        const fragment = document.createDocumentFragment();
+        let copy = null;
+        for (const [kind, label, value] of rows) {
+          if (kind === 'search') {
+            const search = document.createElement('form');
+            const field = document.createElement('input');
+            field.type = 'number';
+            field.min = '1';
+            field.max = String(value);
+            field.required = true;
+            field.inputMode = 'numeric';
+            field.setAttribute('aria-label', 'Level number');
+            field.placeholder = 'Level 1 to ' + value.toLocaleString();
+            const go = document.createElement('button');
+            go.textContent = label;
+            search.onsubmit = event => { event.preventDefault(); send('search', field.value); };
+            search.className = 'atlas-search';
+            search.append(field, go);
+            fragment.append(search);
+            copy = null;
+            continue;
+          }
+          if (kind === 'text') {
+            if (!label || label === heading || label === subtitle || label === warning || label === '!') continue;
+            if (!copy || value >= 25) {
+              copy = document.createElement('div');
+              copy.className = 'menu-description';
+              fragment.append(copy);
+            }
+            const line = document.createElement(value >= 25 ? 'strong' : 'span');
+            line.textContent = label;
+            copy.append(line);
+            continue;
+          }
+          copy = null;
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = label;
+          button.disabled = value < 0;
+          button.dataset.action = String(value);
+          if (['PLAY', 'Start Level', 'Resume'].includes(label)) button.className = 'primary';
+          if (state === 'help' && label === subtitle || label.endsWith(' *')) button.dataset.selected = 'true';
+          if (label === 'Toggle Fullscreen') {
+            button.hidden = !document.fullscreenEnabled;
+            button.onclick = window.toggleGameFullscreen;
+          } else {
+            button.onclick = () => send('choose',value);
+          }
+          fragment.append(button);
+        }
+        options.replaceChildren(fragment);
+        if (!changed && focused !== null) options.querySelector('[data-action="' + focused + '"]')?.focus({preventScroll:true});
       }
       window.phoneControls = { get active() { return media.matches; }, get portraitHeight() { return portraitHeight; },
         setPortrait(on) { gesture = null; pending = []; document.documentElement.classList.toggle('portrait-round',on); }, render, close,
@@ -256,13 +301,15 @@
       function selectOptions(select, rows) { select.replaceChildren(...rows.map(([id,name])=>new Option(name,String(id)))); }
       function changeBoard(rebuild) {
         const kind = get('score-type').value, region = Number(get('score-region').value) || 1;
-        if (rebuild) selectOptions(get('score-level'),catalog.levels.slice((region-1)*10,region*10).map((name,i)=>[(region-1)*10+i+1,((region-1)*10+i+1)+'. '+name]));
+        const start = region === 1 ? 0 : catalog.regionEnds[region-2];
+        const end = catalog.regionEnds[region-1];
+        if (rebuild) selectOptions(get('score-level'),catalog.levels.slice(start,end).map((name,i)=>[start+i+1,(start+i+1)+'. '+name]));
         get('region-filter').hidden = kind === 'speed'; get('level-filter').hidden = kind !== 'level';
         scope = kind === 'speed' ? 'speed' : kind+'-'+(kind === 'region' ? region : get('score-level').value);
         visit++; busy=false; entry=read(profile);
         const scores=catalog.scores || {};
         if (kind === 'level') entry.best = Number(scores[get('score-level').value]) || 0;
-        if (kind === 'region') entry.best = Array.from({length:10},(_,i)=>Number(scores[(region-1)*10+i+1])||0).reduce((a,b)=>a+b,0);
+        if (kind === 'region') entry.best = Array.from({length:end-start},(_,i)=>Number(scores[start+i+1])||0).reduce((a,b)=>a+b,0);
         get('score-caption').textContent = kind === 'speed' ? 'Top 40 scores in the 30-second Speed Run.' : kind === 'region' ? 'Top 40 totals. Your best score on each level in this region counts once.' : 'Top 40 personal bests on this level.';
         get('score-rows').replaceChildren(); input.value=entry.nickname || ''; controls(); request('read');
       }
@@ -309,7 +356,7 @@
           profile=name; canPost=eligible; const [kind,id]=catalog.initial.split('-');
           get('score-type').value=kind; selectOptions(get('score-region'),catalog.regions.map((n,i)=>[i+1,n]));
           if (kind==='region') get('score-region').value=id;
-          if (kind==='level') get('score-region').value=Math.ceil(Number(id)/10);
+          if (kind==='level') get('score-region').value=catalog.regionEnds.findIndex(end => Number(id) <= end) + 1;
           dialog.showModal(); changeBoard(true);
           if(kind==='level' && get('score-level').value!==id){ get('score-level').value=id; changeBoard(false); }
         }
@@ -324,6 +371,6 @@
   <script src="./cloud-config.js"></script>
   <script src="./cloud-account.js"></script>
   <script type="module" src="https://pyscript.net/releases/2026.7.1/core.js" onerror="showGameError()"></script>
-  <script type="py-game" src="./game.py?v=cloudaccounts1" target="canvas"></script>
+  <script type="py-game" src="./game.py?v=atlas1000-1" target="canvas"></script>
 </body>
 </html>
